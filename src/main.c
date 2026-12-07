@@ -1,3 +1,393 @@
+#if(1)
+/*
+ * OS-style main: kernel timers only raise "task ready" events; a tiny
+ * scheduler in main() checks which tasks are ready and runs them.
+ * No k_sleep / k_msleep / delay anywhere.
+ *
+ *   adc_timer (20 ms)  -> EVT_ADC -> task_adc(): read ADS1220, pack, BLE notify
+ *   led_timer (500 ms) -> EVT_LED -> task_led(): toggle led_00
+ */
+
+#include <stdio.h>
+#include <zephyr/kernel.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/sys/byteorder.h>
+
+#include "ads1220.h"
+#include "ble.h"
+
+/* ---------------------------------------------------------------- */
+/* Config                                                           */
+/* ---------------------------------------------------------------- */
+
+#define ADC_PERIOD_MS    100
+#define LED_PERIOD_MS    500
+#define DEBUG_PRINT_EVERY (1000 / ADC_PERIOD_MS)   /* print once per second */
+
+#define EVT_ADC          BIT(0)
+#define EVT_LED          BIT(1)
+#define EVT_ALL          (EVT_ADC | EVT_LED)
+
+#define LED00_NODE       DT_NODELABEL(led_00)
+#define LED01_NODE       DT_NODELABEL(led_01)
+
+static const struct gpio_dt_spec led_00_spec = GPIO_DT_SPEC_GET(LED00_NODE, gpios);
+static const struct gpio_dt_spec led_01_spec = GPIO_DT_SPEC_GET(LED01_NODE, gpios);
+
+static struct ads1220 adc = ADS1220_DT_SPEC_GET(DT_NODELABEL(ads1220));
+
+/* ---------------------------------------------------------------- */
+/* Timers: expiry runs in ISR context, so it only posts an event.   */
+/* The SPI transfer / BLE notify must run in thread context.        */
+/* ---------------------------------------------------------------- */
+
+K_EVENT_DEFINE(sched_evt);
+
+static void adc_timer_expiry(struct k_timer *t)
+{
+	ARG_UNUSED(t);
+	k_event_post(&sched_evt, EVT_ADC);
+}
+
+static void led_timer_expiry(struct k_timer *t)
+{
+	ARG_UNUSED(t);
+	k_event_post(&sched_evt, EVT_LED);
+}
+
+K_TIMER_DEFINE(adc_timer, adc_timer_expiry, NULL);
+K_TIMER_DEFINE(led_timer, led_timer_expiry, NULL);
+
+/* ---------------------------------------------------------------- */
+/* Tasks                                                            */
+/* ---------------------------------------------------------------- */
+
+static uint32_t adc_print_cnt;
+
+static void task_adc(void)
+{
+	int32_t raw;
+	int ret;
+	int64_t ts_ms = k_uptime_get();   /* packet timestamp (ms since boot), taken at the start of the slot */
+
+	/*
+	 * Status check first: the ADC runs in continuous mode, DRDY (active
+	 * low in DT) tells us a result is waiting. If not, skip this slot
+	 * rather than block the scheduler.
+	 */
+	if (gpio_pin_get_dt(&adc.drdy) <= 0) {
+		return;
+	}
+
+	ret = ads1220_get_raw_data(&adc, &raw);   /* non-blocking: just clocks out 3 bytes */
+	if (ret != 0) {
+		gpio_pin_toggle_dt(&led_01_spec);     /* led_01 = error indicator */
+		printf("read error: %d\n", ret);
+		return;
+	}
+
+	/*
+	 * Pack notify payload (18 bytes, BIG endian, matches the Python decoder):
+	 *   [0:2] ch1  [2:4] ch2  [4:6] ch3   int16
+	 *   [6:10]  sample period (ms)        uint32
+	 *   [10:18] timestamp (ms since boot) uint64 -> Python: data[10:18] / 1000
+	 * Only one ADC input exists so far: it goes in the ch2 slot, in mV.
+	 */
+	float mv = ((float)raw / ADS1220_RANGE) * ads1220_get_vref_v(&adc) * 1000.0f /
+		   (float)ads1220_get_gain_factor(&adc);
+	int32_t mv_i = (int32_t)(mv + (mv >= 0.0f ? 0.5f : -0.5f));   /* round to nearest mV */
+
+	memset(BLE_PACKET.ntf_data, 0, sizeof(BLE_PACKET.ntf_data));
+	sys_put_be16((uint16_t)(int16_t)CLAMP(mv_i, INT16_MIN, INT16_MAX), &BLE_PACKET.ntf_data[2]);
+	sys_put_be32(ADC_PERIOD_MS,                                        &BLE_PACKET.ntf_data[6]);
+	sys_put_be64((uint64_t)ts_ms,                                      &BLE_PACKET.ntf_data[10]);
+
+	send_notify_data();   /* returns silently if no BLE connection */
+
+	if (++adc_print_cnt >= DEBUG_PRINT_EVERY) {
+		adc_print_cnt = 0;
+		printf("raw: %d  t: %lld ms\n", raw, (long long)ts_ms);
+	}
+}
+
+static void task_led(void)
+{
+	gpio_pin_toggle_dt(&led_00_spec);
+}
+
+/* Task table: order = priority when several are ready in the same pass. */
+struct task {
+	uint32_t evt;
+	void (*run)(void);
+};
+
+static const struct task tasks[] = {
+	{ EVT_ADC, task_adc },
+	{ EVT_LED, task_led },
+};
+
+/* ---------------------------------------------------------------- */
+/* Init                                                             */
+/* ---------------------------------------------------------------- */
+
+#define TRY(expr)                                                   \
+	do {                                                        \
+		int _r = (expr);                                    \
+		if (_r != 0) {                                      \
+			printf("%s failed: %d\n", #expr, _r);       \
+			return _r;                                  \
+		}                                                   \
+	} while (0)
+
+static int adc_setup(void)
+{
+	TRY(ads1220_init(&adc));
+
+	TRY(ads1220_set_compare_channels(&adc, ADS1220_MUX_0_1));   /* AIN0 - AIN1 */
+	TRY(ads1220_set_gain(&adc, ADS1220_GAIN_1));
+	/* 90 SPS (normal mode): faster than the 20 ms read period, so a fresh result is always waiting */
+	TRY(ads1220_set_data_rate(&adc, ADS1220_DR_LVL_2));
+	TRY(ads1220_set_conversion_mode(&adc, ADS1220_CONTINUOUS));
+	ads1220_set_non_blocking_mode(&adc, true);                  /* reads never wait / never START */
+	TRY(ads1220_start(&adc));                                   /* kick off free-running conversions */
+	return 0;
+}
+
+/* ---------------------------------------------------------------- */
+/* Scheduler                                                        */
+/* ---------------------------------------------------------------- */
+
+int main(void)
+{
+	if (!gpio_is_ready_dt(&led_00_spec) || !gpio_is_ready_dt(&led_01_spec)) {
+		return 0;
+	}
+	gpio_pin_configure_dt(&led_00_spec, GPIO_OUTPUT_ACTIVE);
+	gpio_pin_configure_dt(&led_01_spec, GPIO_OUTPUT_INACTIVE);
+
+	if (adc_setup() != 0) {
+		return 0;
+	}
+
+	ble_init();
+
+	/* Start periodic timers (drift-free: period is relative to the previous expiry) */
+	k_timer_start(&adc_timer, K_MSEC(ADC_PERIOD_MS), K_MSEC(ADC_PERIOD_MS));
+	k_timer_start(&led_timer, K_MSEC(LED_PERIOD_MS), K_MSEC(LED_PERIOD_MS));
+
+	for (;;) {
+		/*
+		 * Block until at least one task is ready. k_event_wait() does not
+		 * clear anything (reset=false only means "don't clear before
+		 * waiting"), so we clear exactly the bits we are about to serve.
+		 */
+		uint32_t ev = k_event_wait(&sched_evt, EVT_ALL, false, K_FOREVER);
+
+		k_event_clear(&sched_evt, ev);
+
+		for (size_t i = 0; i < ARRAY_SIZE(tasks); i++) {
+			if (ev & tasks[i].evt) {
+				tasks[i].run();
+			}
+		}
+	}
+
+	return 0;
+}
+#endif
+
+#if(0)
+/*
+ * OS-style main: kernel timers only raise "task ready" events; a tiny
+ * scheduler in main() checks which tasks are ready and runs them.
+ * No k_sleep / k_msleep / delay anywhere.
+ *
+ *   adc_timer (20 ms)  -> EVT_ADC -> task_adc(): read ADS1220, pack, BLE notify
+ *   led_timer (500 ms) -> EVT_LED -> task_led(): toggle led_00
+ */
+
+#include <stdio.h>
+#include <zephyr/kernel.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/sys/byteorder.h>
+
+#include "ads1220.h"
+#include "ble.h"
+
+/* ---------------------------------------------------------------- */
+/* Config                                                           */
+/* ---------------------------------------------------------------- */
+
+#define ADC_PERIOD_MS    500
+#define LED_PERIOD_MS    500
+#define DEBUG_PRINT_EVERY (1000 / ADC_PERIOD_MS)   /* print once per second */
+
+#define EVT_ADC          BIT(0)
+#define EVT_LED          BIT(1)
+#define EVT_ALL          (EVT_ADC | EVT_LED)
+
+#define LED00_NODE       DT_NODELABEL(led_00)
+#define LED01_NODE       DT_NODELABEL(led_01)
+
+static const struct gpio_dt_spec led_00_spec = GPIO_DT_SPEC_GET(LED00_NODE, gpios);
+static const struct gpio_dt_spec led_01_spec = GPIO_DT_SPEC_GET(LED01_NODE, gpios);
+
+static struct ads1220 adc = ADS1220_DT_SPEC_GET(DT_NODELABEL(ads1220));
+
+/* ---------------------------------------------------------------- */
+/* Timers: expiry runs in ISR context, so it only posts an event.   */
+/* The SPI transfer / BLE notify must run in thread context.        */
+/* ---------------------------------------------------------------- */
+
+K_EVENT_DEFINE(sched_evt);
+
+static void adc_timer_expiry(struct k_timer *t)
+{
+	ARG_UNUSED(t);
+	k_event_post(&sched_evt, EVT_ADC);
+}
+
+static void led_timer_expiry(struct k_timer *t)
+{
+	ARG_UNUSED(t);
+	k_event_post(&sched_evt, EVT_LED);
+}
+
+K_TIMER_DEFINE(adc_timer, adc_timer_expiry, NULL);
+K_TIMER_DEFINE(led_timer, led_timer_expiry, NULL);
+
+/* ---------------------------------------------------------------- */
+/* Tasks                                                            */
+/* ---------------------------------------------------------------- */
+
+static uint32_t adc_print_cnt;
+
+static void task_adc(void)
+{
+	int32_t raw;
+	int ret;
+
+	/*
+	 * Status check first: the ADC runs in continuous mode, DRDY (active
+	 * low in DT) tells us a result is waiting. If not, skip this slot
+	 * rather than block the scheduler.
+	 */
+	if (gpio_pin_get_dt(&adc.drdy) <= 0) {
+		return;
+	}
+
+	ret = ads1220_get_raw_data(&adc, &raw);   /* non-blocking: just clocks out 3 bytes */
+	if (ret != 0) {
+		gpio_pin_toggle_dt(&led_01_spec);     /* led_01 = error indicator */
+		printf("read error: %d\n", ret);
+		return;
+	}
+
+	/* Pack notify payload (18 bytes, little endian) */
+	BLE_PACKET.sample_rate_period = ADC_PERIOD_MS;
+	BLE_PACKET.sample_counter++;
+
+	sys_put_le32((uint32_t)raw,                     &BLE_PACKET.ntf_data[0]);  /* raw 24-bit, sign-extended */
+	sys_put_le32(BLE_PACKET.sample_rate_period,     &BLE_PACKET.ntf_data[4]);  /* ms */
+	sys_put_le64(BLE_PACKET.sample_counter,         &BLE_PACKET.ntf_data[8]);
+	/* ntf_data[16..17] unused */
+
+	send_notify_data();   /* returns silently if no BLE connection */
+
+	if (++adc_print_cnt >= DEBUG_PRINT_EVERY) {
+		adc_print_cnt = 0;
+		printf("raw: %d  cnt: %llu\n", raw,
+		       (unsigned long long)BLE_PACKET.sample_counter);
+	}
+}
+
+static void task_led(void)
+{
+	gpio_pin_toggle_dt(&led_00_spec);
+}
+
+/* Task table: order = priority when several are ready in the same pass. */
+struct task {
+	uint32_t evt;
+	void (*run)(void);
+};
+
+static const struct task tasks[] = {
+	{ EVT_ADC, task_adc },
+	{ EVT_LED, task_led },
+};
+
+/* ---------------------------------------------------------------- */
+/* Init                                                             */
+/* ---------------------------------------------------------------- */
+
+#define TRY(expr)                                                   \
+	do {                                                        \
+		int _r = (expr);                                    \
+		if (_r != 0) {                                      \
+			printf("%s failed: %d\n", #expr, _r);       \
+			return _r;                                  \
+		}                                                   \
+	} while (0)
+
+static int adc_setup(void)
+{
+	TRY(ads1220_init(&adc));
+
+	TRY(ads1220_set_compare_channels(&adc, ADS1220_MUX_0_1));   /* AIN0 - AIN1 */
+	TRY(ads1220_set_gain(&adc, ADS1220_GAIN_1));
+	/* 90 SPS (normal mode): faster than the 20 ms read period, so a fresh result is always waiting */
+	TRY(ads1220_set_data_rate(&adc, ADS1220_DR_LVL_2));
+	TRY(ads1220_set_conversion_mode(&adc, ADS1220_CONTINUOUS));
+	ads1220_set_non_blocking_mode(&adc, true);                  /* reads never wait / never START */
+	TRY(ads1220_start(&adc));                                   /* kick off free-running conversions */
+	return 0;
+}
+
+/* ---------------------------------------------------------------- */
+/* Scheduler                                                        */
+/* ---------------------------------------------------------------- */
+
+int main(void)
+{
+	if (!gpio_is_ready_dt(&led_00_spec) || !gpio_is_ready_dt(&led_01_spec)) {
+		return 0;
+	}
+	gpio_pin_configure_dt(&led_00_spec, GPIO_OUTPUT_ACTIVE);
+	gpio_pin_configure_dt(&led_01_spec, GPIO_OUTPUT_INACTIVE);
+
+	if (adc_setup() != 0) {
+		return 0;
+	}
+
+	ble_init();
+
+	/* Start periodic timers (drift-free: period is relative to the previous expiry) */
+	k_timer_start(&adc_timer, K_MSEC(ADC_PERIOD_MS), K_MSEC(ADC_PERIOD_MS));
+	k_timer_start(&led_timer, K_MSEC(LED_PERIOD_MS), K_MSEC(LED_PERIOD_MS));
+
+	for (;;) {
+		/*
+		 * Block until at least one task is ready. k_event_wait() does not
+		 * clear anything (reset=false only means "don't clear before
+		 * waiting"), so we clear exactly the bits we are about to serve.
+		 */
+		uint32_t ev = k_event_wait(&sched_evt, EVT_ALL, false, K_FOREVER);
+
+		k_event_clear(&sched_evt, ev);
+
+		for (size_t i = 0; i < ARRAY_SIZE(tasks); i++) {
+			if (ev & tasks[i].evt) {
+				tasks[i].run();
+			}
+		}
+	}
+
+	return 0;
+}
+#endif
+
+#if(0)
 /*
  * Copyright (c) 2016 Intel Corporation
  *
@@ -111,3 +501,5 @@ int main(void)
         }
         return 0;
 }
+
+#endif

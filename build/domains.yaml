@@ -1,7 +1,7 @@
-default: lmp91000_board
-build_dir: E:/Projects/nanomaterials-nrf54/lmp91000_board/build
+default: project-diff
+build_dir: E:/Projects/nanomaterials-nrf54/project-diff/build
 domains:
-  - name: lmp91000_board
-    build_dir: E:/Projects/nanomaterials-nrf54/lmp91000_board/build/lmp91000_board
+  - name: project-diff
+    build_dir: E:/Projects/nanomaterials-nrf54/project-diff/build/project-diff
 flash_order:
-  - lmp91000_board
+  - project-diff

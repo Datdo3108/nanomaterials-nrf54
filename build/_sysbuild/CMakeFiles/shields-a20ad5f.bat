@@ -1,5 +1,5 @@
 @echo off
-cd /D E:\Projects\nanomaterials-nrf54\lmp91000_board\build\_sysbuild || (set FAIL_LINE=2& goto :ABORT)
+cd /D E:\Projects\nanomaterials-nrf54\project-diff\build\_sysbuild || (set FAIL_LINE=2& goto :ABORT)
 C:\ncs\toolchains\c1a76fddb2\opt\bin\cmake.exe -E echo abrobot_sh1106_72x40 || (set FAIL_LINE=3& goto :ABORT)
 C:\ncs\toolchains\c1a76fddb2\opt\bin\cmake.exe -E echo adafruit_2_8_tft_touch_v2 || (set FAIL_LINE=4& goto :ABORT)
 C:\ncs\toolchains\c1a76fddb2\opt\bin\cmake.exe -E echo adafruit_2_8_tft_touch_v2_nano || (set FAIL_LINE=5& goto :ABORT)
