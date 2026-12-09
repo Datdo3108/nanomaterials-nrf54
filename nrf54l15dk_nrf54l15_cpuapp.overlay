@@ -12,6 +12,13 @@
 	};
 };
 
+/ {
+	zephyr,user {
+		io-channels = <&adc 7>;
+		io-channel-names = "battery";
+	};
+};
+
 &spi00 {
     status = "okay";
     cs-gpios = <&gpio2 3 GPIO_ACTIVE_LOW>;		/* ADC CS Pin */
@@ -24,6 +31,23 @@
     };
 };
 
+&adc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+    status = "okay";
+
+    // Battery
+    channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1_4";
+		zephyr,reference = "ADC_REF_EXTERNAL0";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <NRF_SAADC_AIN7>;	/* P1.14 */
+		// zephyr,input-negative = <NRF_SAADC_AIN2>;	/* P1.06 */
+		zephyr,resolution = <12>;
+	};
+};
+
 &uart21 {
 	status = "disabled";
 };
@@ -34,4 +58,20 @@
 
 &gpiote20 {
 	status = "okay";
+};
+
+&led0 {
+	status = "disabled";
+};
+
+&led1 {
+	status = "disabled";
+};
+
+&led2 {
+	status = "disabled";
+};
+
+&led3 {
+	status = "disabled";
 };

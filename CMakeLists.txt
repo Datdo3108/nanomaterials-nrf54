@@ -5,4 +5,4 @@ project(lmp91000_nrf)
 
 target_sources(app PRIVATE src/main.c)
 
-zephyr_library_sources(src/ble.c src/ads1220.c)
+zephyr_library_sources(src/ble.c src/ads1220.c src/battery.c src/battery_ble.c)
