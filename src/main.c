@@ -70,7 +70,7 @@ struct k_poll_signal ble_sig;
 // static struct k_poll_signal button_sig;
 
 
-#define ADC_INTERVAL_US         10000
+#define ADC_INTERVAL_US         50000
 #define NYQUIST_FACTOR          1
 #define DAC_INTERVAL_US         ADC_INTERVAL_US*NYQUIST_FACTOR
 #define BLE_INTERVAL_US         ADC_INTERVAL_US

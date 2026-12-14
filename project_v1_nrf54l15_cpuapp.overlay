@@ -13,7 +13,7 @@
 			label = "POWER BUTTON";
 		};
 	};
-	
+
 	leds {
         ad5761_sync: ad5761sync {
             gpios = <&gpio2 2 GPIO_ACTIVE_HIGH>;
