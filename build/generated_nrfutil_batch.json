@@ -7,7 +7,7 @@
       "operation": {
         "chip_erase_mode": "ERASE_NONE",
         "firmware": {
-          "file": "E:\\Projects\\nanomaterials-nrf54\\lmp91000_board\\build\\merged.hex"
+          "file": "E:\\Projects\\nanomaterials-nrf54\\project-diff\\build\\merged.hex"
         },
         "type": "program",
         "verify": "VERIFY_READ"

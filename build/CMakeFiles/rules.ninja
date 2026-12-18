@@ -23,7 +23,7 @@ rule CUSTOM_COMMAND
 # Rule for re-running cmake.
 
 rule RERUN_CMAKE
-  command = C:\ncs\toolchains\c1a76fddb2\opt\bin\cmake.exe --regenerate-during-build -SC:\ncs\v3.1.1\zephyr\share\sysbuild -BE:\Projects\nanomaterials-nrf54\lmp91000_board\build
+  command = C:\ncs\toolchains\c1a76fddb2\opt\bin\cmake.exe --regenerate-during-build -SC:\ncs\v3.1.1\zephyr\share\sysbuild -BE:\Projects\nanomaterials-nrf54\project-diff\build
   description = Re-running CMake...
   generator = 1
 

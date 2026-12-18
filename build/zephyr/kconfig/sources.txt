@@ -393,8 +393,8 @@ C:\ncs\v3.1.1\zephyr\soc\xlnx\zynq7000\Kconfig.soc
 C:\ncs\v3.1.1\zephyr\soc\xlnx\zynq7000\xc7zxxx\Kconfig.soc
 C:\ncs\v3.1.1\zephyr\soc\xlnx\zynq7000\xc7zxxxs\Kconfig.soc
 C:\ncs\v3.1.1\zephyr\soc\xlnx\zynqmp\Kconfig.soc
-E:\Projects\nanomaterials-nrf54\lmp91000_board\build\Kconfig\Kconfig.sysbuild.modules
-E:\Projects\nanomaterials-nrf54\lmp91000_board\build\Kconfig\boards\Kconfig.nrf54l15dk
-E:\Projects\nanomaterials-nrf54\lmp91000_board\build\Kconfig\boards\Kconfig.sysbuild
-E:\Projects\nanomaterials-nrf54\lmp91000_board\build\Kconfig\soc\Kconfig.soc
-E:\Projects\nanomaterials-nrf54\lmp91000_board\build\Kconfig\soc\Kconfig.sysbuild
+E:\Projects\nanomaterials-nrf54\project-diff\build\Kconfig\Kconfig.sysbuild.modules
+E:\Projects\nanomaterials-nrf54\project-diff\build\Kconfig\boards\Kconfig.nrf54l15dk
+E:\Projects\nanomaterials-nrf54\project-diff\build\Kconfig\boards\Kconfig.sysbuild
+E:\Projects\nanomaterials-nrf54\project-diff\build\Kconfig\soc\Kconfig.soc
+E:\Projects\nanomaterials-nrf54\project-diff\build\Kconfig\soc\Kconfig.sysbuild

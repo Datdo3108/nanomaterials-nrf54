@@ -34,31 +34,31 @@ endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
   # Include the install script for the subdirectory.
-  include("E:/Projects/nanomaterials-nrf54/lmp91000_board/build/_sysbuild/sysbuild/images/bootloader/cmake_install.cmake")
+  include("E:/Projects/nanomaterials-nrf54/project-diff/build/_sysbuild/sysbuild/images/bootloader/cmake_install.cmake")
 endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
   # Include the install script for the subdirectory.
-  include("E:/Projects/nanomaterials-nrf54/lmp91000_board/build/_sysbuild/sysbuild/images/firmware_loader/cmake_install.cmake")
+  include("E:/Projects/nanomaterials-nrf54/project-diff/build/_sysbuild/sysbuild/images/firmware_loader/cmake_install.cmake")
 endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
   # Include the install script for the subdirectory.
-  include("E:/Projects/nanomaterials-nrf54/lmp91000_board/build/modules/nrf/cmake_install.cmake")
+  include("E:/Projects/nanomaterials-nrf54/project-diff/build/modules/nrf/cmake_install.cmake")
 endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
   # Include the install script for the subdirectory.
-  include("E:/Projects/nanomaterials-nrf54/lmp91000_board/build/modules/mcuboot/cmake_install.cmake")
+  include("E:/Projects/nanomaterials-nrf54/project-diff/build/modules/mcuboot/cmake_install.cmake")
 endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
   # Include the install script for the subdirectory.
-  include("E:/Projects/nanomaterials-nrf54/lmp91000_board/build/_sysbuild/sysbuild/images/boards/cmake_install.cmake")
+  include("E:/Projects/nanomaterials-nrf54/project-diff/build/_sysbuild/sysbuild/images/boards/cmake_install.cmake")
 endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
   # Include the install script for the subdirectory.
-  include("E:/Projects/nanomaterials-nrf54/lmp91000_board/build/_sysbuild/sysbuild/images/soc/cmake_install.cmake")
+  include("E:/Projects/nanomaterials-nrf54/project-diff/build/_sysbuild/sysbuild/images/soc/cmake_install.cmake")
 endif()
 
